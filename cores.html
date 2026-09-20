@@ -154,7 +154,7 @@
           <th rowspan="2">Core</th>
           <th rowspan="2">Pipeline</th>
           <th class="grp" colspan="4">Windows</th>
-          <th class="grp" data-gstart colspan="4">Linux</th>
+          <th class="grp" data-gstart colspan="5">Linux</th>
           <th class="grp" data-gstart colspan="4">Android</th>
           <th class="grp" data-gstart colspan="3">macOS</th>
           <th class="grp" data-gstart colspan="3">iOS / tvOS</th>
@@ -171,7 +171,8 @@
           <th class="plat" data-gstart>x64</th>
           <th class="plat" title="i686">x86</th>
           <th class="plat" title="aarch64">arm64</th>
-          <th class="plat" title="webOS, armv7a">webos</th>
+          <th class="plat" title="webOS, armv7a">wos32</th>
+          <th class="plat" title="webOS, aarch64">wos64</th>
           <th class="plat" data-gstart title="android x86_64">x64</th>
           <th class="plat" title="android x86">x86</th>
           <th class="plat" title="android arm64-v8a">arm64</th>
@@ -217,12 +218,14 @@
       // libretro-build- prefix the other platforms use (plain 'android-arm64-v8a'
       // and friends, extending .libretro-android-jni-*), which is why the
       // patterns below match them bare.
-      // webOS is in the Linux group: it is a Linux userspace with an armv7
-      // toolchain, and it has nothing to do with Android beyond both being
-      // ARM. The order here is the column order - the body cells are built by
-      // walking this list - so moving it moves the column.
+      // webOS is in the Linux group: it is a Linux userspace, and it has nothing
+      // to do with Android beyond both being ARM. Both halves of it get a column:
+      // ci-templates has .libretro-webos-aarch64-cmake next to the armv7a one and
+      // the two land in different nightly directories, so a core building one is
+      // saying nothing about the other. The order here is the column order - the
+      // body cells are built by walking this list - so moving it moves the column.
       const PLATFORMS_MAIN = ['windows-x64', 'windows-i686', 'windows-msvc-x64', 'windows-msvc-i686',
-                              'linux-x64', 'linux-i686', 'linux-aarch64', 'webos-armv7a',
+                              'linux-x64', 'linux-i686', 'linux-aarch64', 'webos-armv7a', 'webos-aarch64',
                               'android-x86_64', 'android-x86', 'android-arm64', 'android-armv7',
                               'osx-x64', 'osx-x86', 'osx-arm64',
                               'ios-arm64', 'ios9', 'tvos-arm64'];
@@ -297,7 +300,11 @@
         'android-x86_64': ['android-x86_64', 'android-x86-64', 'build-retroarch-android-aarch64', 'build-retroarch-android-normal'],
         'android-armv7': ['android-armeabi-v7a', 'build-retroarch-android-ra32', 'build-retroarch-android-normal'],
         'android-x86': ['android-x86', 'build-retroarch-android-ra32', 'build-retroarch-android-normal'],
+        // The bare 'webos' pattern is what most cores' jobs are found by, so it
+        // belongs to the armv7a column with the 64-bit names excluded - the same
+        // shape as android-x86 against android-x86_64.
         'webos-armv7a': ['libretro-build-webos-armv7a', 'webos'],
+        'webos-aarch64': ['libretro-build-webos-aarch64', 'webos-aarch64', 'webos-arm64'],
         // Console job names are matched with their full libretro-build- prefix on
         // purpose: bare 'ctr' also lives inside 'spectrum', bare 'wii' inside 'wiiu'.
         'libnx-aarch64': ['libretro-build-libnx-aarch64', 'libnx'],
@@ -339,6 +346,7 @@
       // static builds kept out.
       const PLATFORM_JOB_EXCLUDES = {
         'android-x86': ['android-x86_64', 'android-x86-64'],
+        'webos-armv7a': ['aarch64', 'arm64'],
         'windows-x64': ['msvc'],
         'windows-i686': ['msvc'],
         'wii': ['wiiu'],

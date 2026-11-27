@@ -211,7 +211,6 @@
       // project (qemu-libretro), which is why a core with green pipelines could
       // be missing from this table entirely.
       const GROUPS = ['libretro', 'internal-cores'];
-      const PAGE_SIZE = 10;
       // Desktop/mobile targets, always shown. Roughly the platforms most cores in
       // the group actually build, so a blank here is usually a gap rather than a
       // deliberate choice. Note that the Android jobs are named without the
@@ -261,27 +260,39 @@
         location.reload();
       }
 
-      // Single GraphQL POST. One query returns project + latest pipeline status +
-      // real job names for a whole page of projects, replacing the hundreds of
-      // per-project REST calls (CI-file fetch, include resolution, pipeline lookup,
-      // badge image) the old version made.
-      async function gql(query, variables) {
+      // git.libretro.com sits behind Cloudflare, which answers /api/graphql
+      // with a bot challenge (HTTP 403, no CORS headers) since November 2026,
+      // so a page can no longer read it at all. The REST API is not
+      // challenged and allows any origin, so everything comes from there:
+      // the group's projects, then per project its latest pipeline on the
+      // default branch and that pipeline's jobs. That is a few requests per
+      // core instead of one query per ten, hence the retry on 429 and the
+      // small number of requests in flight.
+      async function rest(path) {
         const token = getToken();
-        const headers = { 'Content-Type': 'application/json' };
-        if (token) headers['PRIVATE-TOKEN'] = token;
-        const response = await fetch(`${GITLAB_URL}/api/graphql`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ query, variables }),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const json = await response.json();
-        // A heavy query can time out on individual fields ("Timeout on
-        // CiJob.status") while the rest of the page comes back fine. Only bail
-        // out when there is no usable data at all; otherwise render what we got.
-        if (json.errors && !json.data) throw new Error(json.errors.map(e => e.message).join('; '));
-        if (json.errors) console.warn('partial GraphQL errors:', json.errors.map(e => e.message));
-        return json.data;
+        const headers = token ? { 'PRIVATE-TOKEN': token } : {};
+        for (let attempt = 0; ; attempt++) {
+          const response = await fetch(`${GITLAB_URL}/api/v4/${path}`, { headers });
+          if (response.status === 429 && attempt < 6) {
+            const wait = Number(response.headers.get('Retry-After')) || 5 * (attempt + 1);
+            await new Promise(resolve => setTimeout(resolve, wait * 1000));
+            continue;
+          }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return { data: await response.json(), next: response.headers.get('X-Next-Page') };
+        }
+      }
+
+      // Every page of a paginated REST list.
+      async function restAll(path) {
+        const sep = path.includes('?') ? '&' : '?';
+        let items = [], page = '1';
+        while (page) {
+          const { data, next } = await rest(`${path}${sep}per_page=100&page=${page}`);
+          items = items.concat(data);
+          page = next;
+        }
+        return items;
       }
 
       // Platform patterns to look for in job names
@@ -388,36 +399,6 @@
       const JOB_NO_PIPELINE = { text: '?', cls: 'u', label: 'no pipeline data' };
       const JOB_UNKNOWN = { text: '?', cls: 'u', label: 'unknown status' };
 
-      // GraphQL fields fetched per project. We fetch several recent pipelines
-      // (with their ref) plus the default branch name, then pick the latest
-      // pipeline that actually ran on the default branch — otherwise a stray
-      // dependabot/MR/feature-branch pipeline would masquerade as the core's
-      // status. Job names *and their statuses* come from that pipeline, so each
-      // cell reflects what actually happened on the default branch (no need to
-      // fetch and parse .gitlab-ci.yml or resolve its includes).
-      // Note: asking for CiJob.webPath here makes the group query time out
-      // server-side ("Timeout on CiJob.name"), so there are no per-job links;
-      // the Pipeline column is the way into the build logs.
-      // GitLab caps any connection at 100 entries per page regardless of what
-      // `first:` asks for, so matrix-heavy cores (vice-libretro runs 154 jobs)
-      // need the cursor below — without it their jobs 101+ read as missing.
-      const PROJECT_FIELDS = `
-        name
-        fullPath
-        webUrl
-        repository { rootRef }
-        pipelines(first: 20) {
-          nodes {
-            iid
-            status
-            ref
-            jobs(first: 100) {
-              pageInfo { hasNextPage endCursor }
-              nodes { name status retried }
-            }
-          }
-        }`;
-
       const STATUS_LABELS = {
         success: 'passed', failed: 'failed', running: 'running', pending: 'pending',
         canceled: 'canceled', created: 'created', skipped: 'skipped', manual: 'manual',
@@ -478,61 +459,51 @@
         return platforms;
       }
 
-      // Flatten a GraphQL project node into the shape the UI uses.
-      function normalizeProject(node) {
-        // Prefer the latest pipeline on the default branch; fall back to the
-        // most recent pipeline if none of the fetched ones ran on it.
-        const defaultBranch = node.repository ? node.repository.rootRef : null;
-        const nodes = node.pipelines.nodes;
-        const pipeline = (defaultBranch && nodes.find(p => p.ref === defaultBranch))
-          || nodes[0] || null;
-        const jobsConn = pipeline && pipeline.jobs ? pipeline.jobs : null;
-        const jobs = normalizeJobs(jobsConn ? jobsConn.nodes : []);
-        const truncated = !!(jobsConn && jobsConn.pageInfo && jobsConn.pageInfo.hasNextPage);
+      // A project from the group listing, before its pipeline is known.
+      function baseProject(node) {
         return {
+          id: node.id,
           name: node.name,
-          slug: node.fullPath.split('/').pop().toLowerCase(),
-          fullPath: node.fullPath,
-          webUrl: node.webUrl,
-          status: pipeline && pipeline.status ? pipeline.status.toLowerCase() : null,
-          pipelineIid: pipeline ? pipeline.iid : null,
-          jobsCursor: truncated ? jobsConn.pageInfo.endCursor : null,
-          jobs,
-          platforms: computePlatforms(jobs, !!pipeline),
+          slug: node.path.toLowerCase(),
+          fullPath: node.path_with_namespace,
+          webUrl: node.web_url,
+          defaultBranch: node.default_branch,
+          status: null,
+          jobs: [],
+          platforms: computePlatforms([], false),
         };
       }
 
-      // Page through the jobs that did not fit in the first 100, then redraw the
-      // row. Only the handful of matrix-heavy cores ever get here.
-      async function completeJobs(row) {
-        const project = row._project;
-        const query = `query($path: ID!, $iid: ID!, $cursor: String) {
-          project(fullPath: $path) {
-            pipeline(iid: $iid) {
-              jobs(first: 100, after: $cursor) {
-                pageInfo { hasNextPage endCursor }
-                nodes { name status retried }
-              }
-            }
-          }
-        }`;
-        try {
-          let cursor = project.jobsCursor;
-          while (cursor) {
-            const data = await gql(query,
-              { path: project.fullPath, iid: project.pipelineIid, cursor });
-            const conn = data.project && data.project.pipeline
-              ? data.project.pipeline.jobs : null;
-            if (!conn) break;
-            project.jobs = project.jobs.concat(normalizeJobs(conn.nodes));
-            cursor = conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null;
-          }
-        } catch (e) {
-          // keep whatever the first page gave us
+      // The project's latest pipeline on its default branch - otherwise a
+      // stray dependabot/MR/feature-branch pipeline would masquerade as the
+      // core's status - or, when that branch has none, its latest pipeline at
+      // all. Job names *and their statuses* come from that pipeline, so each
+      // cell reflects what actually happened (no need to fetch and parse
+      // .gitlab-ci.yml or resolve its includes). The jobs list leaves out
+      // retried jobs by default and is paged, so matrix-heavy cores
+      // (vice-libretro runs 154 jobs) come back whole.
+      async function loadProject(base) {
+        const project = Object.assign({}, base);
+        let pipelines = [];
+        if (base.defaultBranch) {
+          pipelines = (await rest(`projects/${base.id}/pipelines?ref=${encodeURIComponent(base.defaultBranch)}&per_page=1`)).data;
         }
-        project.jobsCursor = null;
-        project.platforms = computePlatforms(project.jobs, true);
-        updateRowCells(row, project);
+        if (!pipelines.length) {
+          pipelines = (await rest(`projects/${base.id}/pipelines?per_page=1`)).data;
+        }
+        const pipeline = pipelines[0] || null;
+        project.status = pipeline && pipeline.status ? pipeline.status.toLowerCase() : null;
+        project.jobs = pipeline
+          ? normalizeJobs(await restAll(`projects/${base.id}/pipelines/${pipeline.id}/jobs`))
+          : [];
+        project.platforms = computePlatforms(project.jobs, !!pipeline);
+        return project;
+      }
+
+      // Cells shown while a row's pipeline is still being fetched.
+      function markLoading(row) {
+        for (const cell of row._platformCells) { cell.textContent = '…'; cell.className = 'u'; }
+        row._statusCell.firstChild.textContent = '…';
       }
 
       function updateRowCells(row, project) {
@@ -590,18 +561,11 @@
       }
 
       async function refreshProject(row) {
-        for (const cell of row._platformCells) { cell.textContent = '…'; cell.className = 'u'; }
+        markLoading(row);
         try {
-          const data = await gql(
-            `query($path: ID!) { project(fullPath: $path) { ${PROJECT_FIELDS} } }`,
-            { path: row._project.fullPath });
-          if (data.project) {
-            const project = normalizeProject(data.project);
-            updateRowCells(row, project);
-            if (project.jobsCursor) await completeJobs(row);
-          }
+          updateRowCells(row, await loadProject(row._project));
         } catch (e) {
-          // leave existing cells as-is
+          updateRowCells(row, row._project);
         }
       }
 
@@ -623,7 +587,7 @@
       // limit, for the caller to finish loading.
       function appendProjects(projects) {
         const table = document.getElementById('cores');
-        const truncatedRows = [];
+        const rows = [];
 
         for (const project of projects) {
           if (SKIP_PROJECTS.includes(project.name.toLowerCase()) || SKIP_PROJECTS.includes(project.slug)) continue;
@@ -675,11 +639,12 @@
           table.appendChild(row);
 
           updateRowCells(row, project);
-          if (project.jobsCursor) truncatedRows.push(row);
+          markLoading(row);
+          rows.push(row);
         }
 
         sortRows(table);
-        return truncatedRows;
+        return rows;
       }
 
       // GitLab hands back projects ordered by path, which is not the name shown
@@ -774,35 +739,39 @@
           getToken() ? '' : 'no token — anonymous requests get rate-limited (429)';
       }
 
-      // Walk the group's projects via cursor pagination, one GraphQL query per
-      // page of PAGE_SIZE projects. Rows render incrementally as each page lands.
+      // List the groups' projects first, so every row is on screen at once,
+      // then fill in each row's pipeline and jobs as they arrive.
       async function loadAll() {
         const status = document.getElementById('status');
-        let loaded = 0;
+        let loaded = 0, total = 0, failed = 0;
         try {
+          let rows = [];
           for (const group of GROUPS) {
-            const query = `query($cursor: String) {
-              group(fullPath: "${group}") {
-                projects(first: ${PAGE_SIZE}, sort: PATH_ASC, after: $cursor) {
-                  pageInfo { hasNextPage endCursor }
-                  nodes { ${PROJECT_FIELDS} }
-                }
-              }
-            }`;
-
-            let cursor = null;
-            while (true) {
-              const data = await gql(query, { cursor });
-              const conn = data.group.projects;
-              const truncatedRows = appendProjects(conn.nodes.map(normalizeProject));
-              loaded += conn.nodes.length;
-              status.textContent = `Loading... (${loaded})`;
-              for (const row of truncatedRows) await completeJobs(row);
-              if (!conn.pageInfo.hasNextPage) break;
-              cursor = conn.pageInfo.endCursor;
-            }
+            const nodes = await restAll(`groups/${group}/projects?order_by=path&sort=asc&with_shared=false`);
+            rows = rows.concat(appendProjects(nodes.map(baseProject)));
           }
-          status.textContent = `${loaded} projects`;
+          total = rows.length;
+          status.textContent = `Loading... (0/${total})`;
+          // A few requests in flight at once: quick enough, and gentle on the
+          // anonymous rate limit.
+          let next = 0;
+          const worker = async () => {
+            while (next < rows.length) {
+              const row = rows[next++];
+              try {
+                updateRowCells(row, await loadProject(row._project));
+              } catch (e) {
+                failed++;
+                updateRowCells(row, row._project);
+              }
+              loaded++;
+              status.textContent = `Loading... (${loaded}/${total})`;
+            }
+          };
+          await Promise.all([worker(), worker(), worker(), worker()]);
+          status.textContent = failed
+            ? `${total} projects, ${failed} could not be read (reload, or save a token)`
+            : `${total} projects`;
         } catch (err) {
           status.textContent = `Error: ${err.message} (${loaded} loaded)`;
           console.error(err);

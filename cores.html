@@ -158,7 +158,7 @@
           <th class="grp" data-gstart colspan="4">Android</th>
           <th class="grp" data-gstart colspan="3">macOS</th>
           <th class="grp" data-gstart colspan="3">iOS / tvOS</th>
-          <th class="grp" data-gstart data-extra colspan="5">Nintendo</th>
+          <th class="grp" data-gstart data-extra colspan="6">Nintendo</th>
           <th class="grp" data-gstart data-extra colspan="5">Sony</th>
           <th class="grp" data-gstart data-extra colspan="5">Handhelds</th>
           <th class="grp" data-gstart data-extra colspan="2">Other</th>
@@ -183,7 +183,8 @@
           <th class="plat" data-gstart title="ios arm64">arm64</th>
           <th class="plat" title="ios 9 (armv7)">ios9</th>
           <th class="plat" title="tvos arm64">tvos</th>
-          <th class="plat" data-gstart data-extra title="Nintendo Switch, aarch64">nsw</th>
+          <th class="plat" data-gstart data-extra title="Nintendo Switch 2 (libounce), aarch64">nsw2</th>
+          <th class="plat" data-extra title="Nintendo Switch, aarch64">nsw</th>
           <th class="plat" data-extra title="Wii U">wiiu</th>
           <th class="plat" data-extra title="Nintendo 3DS">3ds</th>
           <th class="plat" data-extra title="Wii">wii</th>
@@ -232,7 +233,7 @@
       // Consoles and legacy toolchains: fewer cores target them and the list is
       // long enough to swamp the table, so they hide behind the checkbox.
       // Consoles run newest hardware first within their vendor group.
-      const PLATFORMS_EXTRA = ['libnx-aarch64', 'wiiu', 'ctr', 'wii', 'ngc',
+      const PLATFORMS_EXTRA = ['libounce-aarch64', 'libnx-aarch64', 'wiiu', 'ctr', 'wii', 'ngc',
                                'orbis', 'vita', 'psl1ght', 'psp', 'ps2',
                                'miyoo-arm32', 'dingux-mips32', 'dingux-odbeta-mips32',
                                'retrofw-mips32', 'rs90-odbeta-mips32',
@@ -247,7 +248,7 @@
       // Must name the *first* column of each group as it is ordered above: the
       // body cells get their rule from this, and the headers from data-gstart,
       // so the two drift apart the moment a group is reordered.
-      const GROUP_STARTS = new Set(['linux-x64', 'android-x86_64', 'osx-x64', 'ios-arm64', 'libnx-aarch64', 'orbis', 'miyoo-arm32', 'emscripten']);
+      const GROUP_STARTS = new Set(['linux-x64', 'android-x86_64', 'osx-x64', 'ios-arm64', 'libounce-aarch64', 'orbis', 'miyoo-arm32', 'emscripten']);
       // Projects to skip (superseded or deprecated)
       const SKIP_PROJECTS = ['flycast', 'uae4arm-libretro'];
 
@@ -318,6 +319,7 @@
         'webos-aarch64': ['libretro-build-webos-aarch64', 'webos-aarch64', 'webos-arm64'],
         // Console job names are matched with their full libretro-build- prefix on
         // purpose: bare 'ctr' also lives inside 'spectrum', bare 'wii' inside 'wiiu'.
+        'libounce-aarch64': ['libretro-build-libounce-aarch64', 'libounce'],
         'libnx-aarch64': ['libretro-build-libnx-aarch64', 'libnx'],
         'vita': ['libretro-build-vita'],
         'wiiu': ['libretro-build-wiiu'],
@@ -363,6 +365,7 @@
         'wii': ['wiiu'],
         'dingux-mips32': ['odbeta'],
         'emscripten': ['static-retroarch'],
+        'libounce-aarch64': ['static-retroarch'],
         'libnx-aarch64': ['static-retroarch'],
         'linux-i686': ['x86_64', 'x86-64'],
         'windows-msvc-x64': ['i686'],

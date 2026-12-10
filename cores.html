@@ -792,11 +792,44 @@
         document.documentElement.style.setProperty('--head1-h', `${first.getBoundingClientRect().height}px`);
       }
 
-      function main() {
+      // A snapshot the cores snapshot workflow writes once a day
+      // (tools/cores-snapshot.mjs): the whole table at once, from one file,
+      // instead of a few GitLab requests per core. Reading GitLab live, which
+      // takes minutes without a token, is then only for when it is asked for.
+      async function loadSnapshot() {
+        const response = await fetch('cores-data.json', { cache: 'no-cache' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const snap = await response.json();
+        const projects = snap.projects.map(node => {
+          const project = baseProject(node);
+          project.status = node.pipeline && node.pipeline.status ? node.pipeline.status.toLowerCase() : null;
+          project.jobs = normalizeJobs(node.jobs);
+          project.platforms = computePlatforms(project.jobs, !!node.pipeline);
+          return project;
+        });
+        const rows = appendProjects(projects);
+        rows.forEach((row, i) => updateRowCells(row, row._project));
+        const age = Math.round((Date.now() - Date.parse(snap.generated)) / 60000);
+        const when = age < 60 ? `${age} min ago` : `${Math.round(age / 60)} h ago`;
+        const status = document.getElementById('status');
+        status.textContent = `${rows.length} projects, as of ${when} (${new Date(snap.generated).toLocaleString()}) `;
+        const live = document.createElement('button');
+        live.textContent = 'Load live from GitLab';
+        live.title = 'Read every pipeline from git.libretro.com now (minutes without a token; ↻ on a row refreshes just that core)';
+        live.onclick = refreshAll;
+        status.appendChild(live);
+      }
+
+      async function main() {
         setupFilter();
         measureHeaderOffset();
         window.addEventListener('resize', measureHeaderOffset);
-        loadAll();
+        try {
+          await loadSnapshot();
+        } catch (e) {
+          console.warn('no snapshot, reading GitLab live', e);
+          refreshAll();
+        }
       }
 
       main();

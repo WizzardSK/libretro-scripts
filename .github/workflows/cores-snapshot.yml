@@ -1,0 +1,38 @@
+# Writes cores-data.json, the snapshot cores.html shows at once instead of
+# reading every core's pipeline from git.libretro.com in the browser.
+name: cores snapshot
+
+on:
+  schedule:
+    # after the buildbot's nightly pipelines (started about 05:00 UTC) are done
+    - cron: "17 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cores-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read the buildbot's pipelines
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: node tools/cores-snapshot.mjs cores-data.json
+      - name: Commit the snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cores-data.json
+          git diff --cached --quiet && exit 0
+          git commit -m "cores-data.json: snapshot" -q
+          git push -q

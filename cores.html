@@ -321,13 +321,13 @@
         // purpose: bare 'ctr' also lives inside 'spectrum', bare 'wii' inside 'wiiu'.
         'libounce-aarch64': ['libretro-build-libounce-aarch64', 'libounce'],
         'libnx-aarch64': ['libretro-build-libnx-aarch64', 'libnx'],
-        'vita': ['libretro-build-vita'],
-        'wiiu': ['libretro-build-wiiu'],
-        'ctr': ['libretro-build-ctr'],
-        'wii': ['libretro-build-wii'],
-        'ngc': ['libretro-build-ngc'],
-        'psp': ['libretro-build-psp'],
-        'ps2': ['libretro-build-ps2'],
+        'vita': ['libretro-build-vita', 'build-static-retroarch-vita'],
+        'wiiu': ['libretro-build-wiiu', 'build-static-retroarch-wiiu'],
+        'ctr': ['libretro-build-ctr', 'build-static-retroarch-ctr'],
+        'wii': ['libretro-build-wii', 'build-static-retroarch-wii'],
+        'ngc': ['libretro-build-ngc', 'build-static-retroarch-ngc'],
+        'psp': ['libretro-build-psp', 'build-static-retroarch-psp'],
+        'ps2': ['libretro-build-ps2', 'build-static-retroarch-ps2'],
         'emscripten': ['libretro-build-emscripten', 'emscripten'],
         'miyoo-arm32': ['libretro-build-miyoo-arm32', 'miyoo-arm32'],
         'dingux-mips32': ['libretro-build-dingux-mips32', 'dingux-mips32'],
@@ -345,18 +345,18 @@
         // msvc10 and msvc19 all land in the same place.
         'windows-msvc-x64': ['libretro-build-windows-msvc'],
         'windows-msvc-i686': ['libretro-build-windows-msvc'],
-        'psl1ght': ['libretro-build-psl1ght'],
+        'psl1ght': ['libretro-build-psl1ght', 'build-static-retroarch-psl1ght'],
         'osx-x86': ['libretro-build-osx-x86', 'osx-x86'],
-        'djgpp-i586': ['libretro-build-djgpp'],
-        'orbis': ['libretro-build-orbis'],
+        'djgpp-i586': ['libretro-build-djgpp', 'build-static-retroarch-djgpp'],
+        'orbis': ['libretro-build-orbis', 'build-static-retroarch-orbis'],
       };
 
       // Patterns that must NOT match, checked after PLATFORM_JOB_PATTERNS.
       // Job matching is substring-based, so 'android-x86' would otherwise
       // swallow the separate 'android-x86_64' job (and win-x64 the msvc ones).
-      // The bare patterns above (a few cores name their jobs 'emscripten' or
-      // 'ios9' with no libretro-build- prefix) also need RetroArch's own
-      // static builds kept out.
+      // RetroArch's own build-static-retroarch-<console> jobs count in its
+      // row's console columns: they are RetroArch for that console (Switch 1
+      // is build-static-retroarch-libnx-aarch64).
       const PLATFORM_JOB_EXCLUDES = {
         'android-x86': ['android-x86_64', 'android-x86-64'],
         'webos-armv7a': ['aarch64', 'arm64'],
@@ -364,9 +364,6 @@
         'windows-i686': ['msvc'],
         'wii': ['wiiu'],
         'dingux-mips32': ['odbeta'],
-        'emscripten': ['static-retroarch'],
-        'libounce-aarch64': ['static-retroarch'],
-        'libnx-aarch64': ['static-retroarch'],
         'linux-i686': ['x86_64', 'x86-64'],
         'windows-msvc-x64': ['i686'],
         'windows-msvc-i686': ['x64'],

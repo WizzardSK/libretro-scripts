@@ -747,8 +747,9 @@
         try {
           let rows = [];
           for (const group of GROUPS) {
-            const nodes = await restAll(`groups/${group}/projects?order_by=path&sort=asc&with_shared=false`);
-            rows = rows.concat(appendProjects(nodes.map(baseProject)));
+            // archived projects are left out (no longer built)
+            const nodes = await restAll(`groups/${group}/projects?order_by=path&sort=asc&with_shared=false&archived=false`);
+            rows = rows.concat(appendProjects(nodes.filter(p => !p.archived).map(baseProject)));
           }
           total = rows.length;
           status.textContent = `Loading... (0/${total})`;

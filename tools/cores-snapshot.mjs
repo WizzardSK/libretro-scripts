@@ -73,7 +73,8 @@ async function loadProject(p) {
 
 const projects = [];
 for (const group of GROUPS) {
-  projects.push(...await restAll(`groups/${group}/projects?order_by=path&sort=asc&with_shared=false`));
+  // archived projects are left out (no longer built)
+  projects.push(...(await restAll(`groups/${group}/projects?order_by=path&sort=asc&with_shared=false&archived=false`)).filter(p => !p.archived));
 }
 const result = new Array(projects.length);
 let next = 0, failed = 0;

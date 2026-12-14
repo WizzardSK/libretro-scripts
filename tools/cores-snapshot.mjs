@@ -66,7 +66,13 @@ function runsOf(recent, lastPush) {
 async function loadProject(p) {
   let pipelines = [];
   if (p.default_branch) {
-    pipelines = (await rest(`projects/${p.id}/pipelines?ref=${encodeURIComponent(p.default_branch)}&per_page=20`)).data;
+    // the last four days whole, so a day of many pushes does not hide the
+    // daily runs before it; else just the latest
+    const since = new Date(Date.now() - 4 * 86400000).toISOString();
+    pipelines = (await rest(`projects/${p.id}/pipelines?ref=${encodeURIComponent(p.default_branch)}&updated_after=${since}&per_page=100`)).data;
+    if (!pipelines.length) {
+      pipelines = (await rest(`projects/${p.id}/pipelines?ref=${encodeURIComponent(p.default_branch)}&per_page=1`)).data;
+    }
   }
   if (!pipelines.length) {
     pipelines = (await rest(`projects/${p.id}/pipelines?per_page=1`)).data;

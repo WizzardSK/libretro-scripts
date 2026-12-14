@@ -93,6 +93,9 @@ const worker = async () => {
   }
 };
 await Promise.all(Array.from({ length: token ? 8 : 4 }, worker));
-writeFileSync(out, JSON.stringify({ generated: new Date().toISOString(), projects: result }));
-console.log(`${result.length} projects, ${failed} unreadable -> ${out}`);
+// projects that never ran a pipeline are left out (nothing is built there);
+// an unreadable one stays, marked
+const built = result.filter(p => p.pipeline || p.error);
+writeFileSync(out, JSON.stringify({ generated: new Date().toISOString(), projects: built }));
+console.log(`${built.length} projects (${result.length - built.length} without a pipeline left out), ${failed} unreadable -> ${out}`);
 if (failed > result.length / 10) process.exit(1); // keep the last good snapshot

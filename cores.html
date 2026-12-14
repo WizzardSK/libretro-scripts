@@ -497,6 +497,7 @@
           ? normalizeJobs(await restAll(`projects/${base.id}/pipelines/${pipeline.id}/jobs`))
           : [];
         project.platforms = computePlatforms(project.jobs, !!pipeline);
+        project.noPipeline = !pipeline;
         return project;
       }
 
@@ -760,7 +761,14 @@
             while (next < rows.length) {
               const row = rows[next++];
               try {
-                updateRowCells(row, await loadProject(row._project));
+                const project = await loadProject(row._project);
+                if (project.noPipeline) {
+                  // never ran a pipeline: nothing is built there
+                  row.remove();
+                  total--;
+                } else {
+                  updateRowCells(row, project);
+                }
               } catch (e) {
                 failed++;
                 updateRowCells(row, row._project);
@@ -801,7 +809,9 @@
         const response = await fetch('cores-data.json', { cache: 'no-cache' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const snap = await response.json();
-        const projects = snap.projects.map(node => {
+        // projects that never ran a pipeline are left out (nothing is built
+        // there); an unreadable one stays
+        const projects = snap.projects.filter(node => node.pipeline || node.error).map(node => {
           const project = baseProject(node);
           project.status = node.pipeline && node.pipeline.status ? node.pipeline.status.toLowerCase() : null;
           project.jobs = normalizeJobs(node.jobs);

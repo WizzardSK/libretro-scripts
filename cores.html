@@ -136,7 +136,6 @@
     <label><input type="checkbox" id="showPassed" onchange="saveAndApplyFilters()"> Passed</label>
     <label><input type="checkbox" id="showFailed" onchange="saveAndApplyFilters()"> Failed</label>
     <label><input type="checkbox" id="showProgress" onchange="saveAndApplyFilters()"> Unfinished</label>
-    <label><input type="checkbox" id="showUnknown" onchange="saveAndApplyFilters()"> Unknown</label>
     <label><input type="checkbox" id="darkMode" onchange="saveAndApplyTheme()"> Dark</label>
     <button id="refresh-all" onclick="refreshAll()" title="Refresh all cores">↻ Refresh All</button>
     <div id="legend">
@@ -680,7 +679,6 @@
         ok: { box: 'showPassed', key: 'cores_show_passed', fallback: true },
         failed: { box: 'showFailed', key: 'cores_show_failed', fallback: true },
         progress: { box: 'showProgress', key: 'cores_show_unfinished', fallback: true },
-        unknown: { box: 'showUnknown', key: 'cores_show_unknown', fallback: false },
       };
 
       function saveAndApplyFilters() {
@@ -701,7 +699,7 @@
         return 'failed';
       }
 
-      // Four boxes, one per row class, and they are cumulative: a row shows
+      // Three boxes, one per row class but unknown, and they are cumulative: a row shows
       // when its own box is ticked. Ticking none shows nothing, which is the
       // honest reading of "show none of these" - and untangling the row classes
       // is what the boxes are for, so each one has to be able to stand alone.
@@ -711,6 +709,10 @@
         for (const [cls, { box }] of Object.entries(FILTER_BOXES))
           show[cls] = document.getElementById(box).checked;
 
+        // Unknown has no box: with projects that never ran a pipeline left
+        // out, it is only a skipped or manual pipeline or a project that could
+        // not be read, rare enough to always be on screen.
+        show.unknown = true;
         const rows = document.querySelectorAll('#cores tr');
         for (const row of rows) {
           const matchesQuery = row.dataset.search.includes(query);
@@ -719,9 +721,7 @@
       }
 
       function setupFilter() {
-        // Everything that has something to say is on by default. Unknown is
-        // the exception: a pipeline there is nothing to read from is noise
-        // until somebody goes looking for it.
+        // Everything is on by default.
         for (const { box, key, fallback } of Object.values(FILTER_BOXES)) {
           const saved = localStorage.getItem(key);
           document.getElementById(box).checked = saved !== null ? saved === 'true' : fallback;

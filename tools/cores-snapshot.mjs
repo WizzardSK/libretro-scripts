@@ -46,15 +46,36 @@ async function restAll(path) {
   return items;
 }
 
+// What starts a core's pipelines: a push to the repository, and the
+// buildbot's daily run (it comes through the API, or a schedule or trigger).
+// Daily is a run of that kind on at least two of the last four days.
+const DAILY_SOURCES = new Set(['api', 'schedule', 'trigger']);
+function runsOf(recent, lastPush) {
+  const since = Date.now() - 4 * 86400000;
+  const days = new Set(recent
+    .filter(p => DAILY_SOURCES.has(p.source) && Date.parse(p.created_at) >= since)
+    .map(p => p.created_at.slice(0, 10)));
+  const daily = recent.find(p => DAILY_SOURCES.has(p.source));
+  return {
+    push: lastPush ? lastPush.created_at.slice(0, 10) : null,
+    daily: days.size >= 2,
+    lastDaily: daily ? daily.created_at.slice(0, 10) : null,
+  };
+}
+
 async function loadProject(p) {
   let pipelines = [];
   if (p.default_branch) {
-    pipelines = (await rest(`projects/${p.id}/pipelines?ref=${encodeURIComponent(p.default_branch)}&per_page=1`)).data;
+    pipelines = (await rest(`projects/${p.id}/pipelines?ref=${encodeURIComponent(p.default_branch)}&per_page=20`)).data;
   }
   if (!pipelines.length) {
     pipelines = (await rest(`projects/${p.id}/pipelines?per_page=1`)).data;
   }
   const pipeline = pipelines[0] || null;
+  let lastPush = pipelines.find(q => q.source === 'push');
+  if (!lastPush && pipeline) {
+    lastPush = (await rest(`projects/${p.id}/pipelines?source=push&per_page=1${p.default_branch ? `&ref=${encodeURIComponent(p.default_branch)}` : ''}`)).data[0];
+  }
   const jobs = pipeline
     ? (await restAll(`projects/${p.id}/pipelines/${pipeline.id}/jobs`))
         .map(j => ({ name: j.name, status: j.status, retried: !!j.retried }))
@@ -67,6 +88,7 @@ async function loadProject(p) {
     web_url: p.web_url,
     default_branch: p.default_branch,
     pipeline: pipeline ? { status: pipeline.status } : null,
+    runs: runsOf(pipelines, lastPush),
     jobs,
   };
 }

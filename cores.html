@@ -152,6 +152,8 @@
         <tr>
           <th rowspan="2">Core</th>
           <th rowspan="2">Pipeline</th>
+          <th rowspan="2" title="Pipelines start on a push to the repository">Push</th>
+          <th rowspan="2" title="The buildbot builds the core every day">Daily</th>
           <th class="grp" colspan="4">Windows</th>
           <th class="grp" data-gstart colspan="5">Linux</th>
           <th class="grp" data-gstart colspan="4">Android</th>
@@ -481,16 +483,38 @@
       // .gitlab-ci.yml or resolve its includes). The jobs list leaves out
       // retried jobs by default and is paged, so matrix-heavy cores
       // (vice-libretro runs 154 jobs) come back whole.
+      // What starts a core's pipelines: a push to the repository, and the
+      // buildbot's daily run (it comes through the API, or a schedule or trigger).
+      // Daily is a run of that kind on at least two of the last four days.
+      const DAILY_SOURCES = new Set(['api', 'schedule', 'trigger']);
+      function runsOf(recent, lastPush) {
+        const since = Date.now() - 4 * 86400000;
+        const days = new Set(recent
+          .filter(p => DAILY_SOURCES.has(p.source) && Date.parse(p.created_at) >= since)
+          .map(p => p.created_at.slice(0, 10)));
+        const daily = recent.find(p => DAILY_SOURCES.has(p.source));
+        return {
+          push: lastPush ? lastPush.created_at.slice(0, 10) : null,
+          daily: days.size >= 2,
+          lastDaily: daily ? daily.created_at.slice(0, 10) : null,
+        };
+      }
+
       async function loadProject(base) {
         const project = Object.assign({}, base);
         let pipelines = [];
         if (base.defaultBranch) {
-          pipelines = (await rest(`projects/${base.id}/pipelines?ref=${encodeURIComponent(base.defaultBranch)}&per_page=1`)).data;
+          pipelines = (await rest(`projects/${base.id}/pipelines?ref=${encodeURIComponent(base.defaultBranch)}&per_page=20`)).data;
         }
         if (!pipelines.length) {
           pipelines = (await rest(`projects/${base.id}/pipelines?per_page=1`)).data;
         }
         const pipeline = pipelines[0] || null;
+        let lastPush = pipelines.find(q => q.source === 'push');
+        if (!lastPush && pipeline) {
+          lastPush = (await rest(`projects/${base.id}/pipelines?source=push&per_page=1${base.defaultBranch ? `&ref=${encodeURIComponent(base.defaultBranch)}` : ''}`)).data[0];
+        }
+        project.runs = runsOf(pipelines, lastPush);
         project.status = pipeline && pipeline.status ? pipeline.status.toLowerCase() : null;
         project.jobs = pipeline
           ? normalizeJobs(await restAll(`projects/${base.id}/pipelines/${pipeline.id}/jobs`))
@@ -524,6 +548,19 @@
           cell.title = entry.jobs.length
             ? `${entry.jobs.join(', ')}: ${display.label}`
             : `${platform}: ${display.label}`;
+        }
+
+        const [pushCell, dailyCell] = row._runCells;
+        const runs = project.runs;
+        if (!runs) {
+          for (const cell of row._runCells) { cell.textContent = '?'; cell.className = 'u'; cell.title = 'not known yet'; }
+        } else {
+          pushCell.textContent = runs.push ? '✓' : '—';
+          pushCell.className = runs.push ? 'y' : 'u';
+          pushCell.title = runs.push ? `last pipeline from a push: ${runs.push}` : 'no pipeline from a push';
+          dailyCell.textContent = runs.daily ? '✓' : '—';
+          dailyCell.className = runs.daily ? 'y' : 'u';
+          dailyCell.title = runs.lastDaily ? `last buildbot run: ${runs.lastDaily}` : 'no buildbot run';
         }
 
         // Pipeline status as a colored text link (replaces the badge image).
@@ -623,6 +660,13 @@
           link.style.textDecoration = 'none';
           statusCell.appendChild(link);
           row.appendChild(statusCell);
+
+          // How its pipelines start (filled in by updateRowCells)
+          const pushCell = document.createElement('td');
+          const dailyCell = document.createElement('td');
+          row.appendChild(pushCell);
+          row.appendChild(dailyCell);
+          row._runCells = [pushCell, dailyCell];
 
           // Platform availability cells
           const platformCells = [];
@@ -816,6 +860,7 @@
           project.status = node.pipeline && node.pipeline.status ? node.pipeline.status.toLowerCase() : null;
           project.jobs = normalizeJobs(node.jobs);
           project.platforms = computePlatforms(project.jobs, !!node.pipeline);
+          project.runs = node.runs || null;
           return project;
         });
         const rows = appendProjects(projects);

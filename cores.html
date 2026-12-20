@@ -536,11 +536,23 @@
         row._statusCell.firstChild.textContent = '…';
       }
 
+      // A job that did not pass. GitLab calls a pipeline passed when the only
+      // failures are jobs allowed to fail ("passed with warnings"), and the
+      // platform columns show only some of the jobs; the page calls a core
+      // passed only when every job passed. Jobs that never ran because they
+      // wait for a hand (manual) or were left out (skipped) do not count.
+      function jobNotPassed(job) {
+        return job.status !== 'success' && job.status !== 'skipped' && job.status !== 'manual';
+      }
+
       function updateRowCells(row, project) {
-        const status = project.status;
+        const failedJobs = project.status === 'success'
+          ? (project.jobs || []).filter(jobNotPassed).map(job => job.name)
+          : [];
+        const status = failedJobs.length ? 'failed' : project.status;
         const isUnknown = !status || status === 'skipped' || status === 'manual';
         const isPassed = status === 'success';
-        let anyFailed = false;
+        let anyFailed = failedJobs.length > 0;
         for (let i = 0; i < PLATFORMS.length; i++) {
           const platform = PLATFORMS[i];
           const entry = project.platforms[platform] || { status: null, jobs: [] };
@@ -573,6 +585,9 @@
         const link = row._statusCell.firstChild;
         link.href = `${project.webUrl}/-/pipelines`;
         link.textContent = STATUS_LABELS[status] || status || 'none';
+        link.title = failedJobs.length
+          ? `GitLab: passed with warnings; not passed: ${failedJobs.join(', ')}`
+          : '';
         link.className = isPassed ? 'y' :
           (isUnknown ? 'u' : (PIPELINE_IN_PROGRESS.has(status) ? 'r' : 'n'));
 
